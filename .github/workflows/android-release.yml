@@ -38,7 +38,7 @@ jobs:
           fi
       - name: Build release APK
         working-directory: android
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: chmod +x gradlew && ./gradlew :app:assembleRelease --stacktrace
       - name: Collect APK
         run: |
           mkdir -p dist
