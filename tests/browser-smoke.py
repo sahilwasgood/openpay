@@ -191,6 +191,34 @@ def main():
             home.wait_for_timeout(100)
             assert '123Pay' in home.locator('#boardCopy').inner_text()
 
+            # Setup, My QR, favourites and history deletion
+            tab(pg, 'settings')
+            pg.fill('#setupBank', 'State Bank of India')
+            pg.select_option('#setupPrimarySim', 'jio')
+            pg.evaluate("document.getElementById('setupDualSim').checked=true; document.getElementById('setupDualSim').dispatchEvent(new Event('change',{bubbles:true}))")
+            pg.evaluate("document.getElementById('setupUssdWorks').checked=true; document.getElementById('setupUssdWorks').dispatchEvent(new Event('change',{bubbles:true}))")
+            pg.wait_for_timeout(100)
+            assert 'State Bank of India' in pg.locator('#setupStatus').inner_text()
+            assert pg.locator('#carrierBtn').inner_text() == 'Jio'
+            pg.fill('#myQrName', 'Test User')
+            pg.fill('#myQrVpa', 'testuser@ybl')
+            pg.wait_for_timeout(100)
+            assert pg.locator('#myQrBox svg').count() == 1
+
+            tab(pg, 'pay')
+            pg.fill('#pName', 'Favourite Person')
+            pg.fill('#pVpa', 'fav@ybl')
+            pg.evaluate("document.getElementById('favSaveBtn').click()")
+            pg.wait_for_timeout(100)
+            assert 'Favourite Person' in pg.locator('#favlist').inner_text()
+
+            tab(pg, 'history')
+            before = pg.locator('#histList .hrow').count()
+            pg.on('dialog', lambda d: d.accept())
+            pg.evaluate("document.querySelector('#histList .hrow-actions .linklike:last-child').click()")
+            pg.wait_for_timeout(100)
+            assert pg.locator('#histList .hrow').count() == before - 1
+
             # Narrow screens must not scroll sideways; accessibility modes must not break.
             for page_url in (APP, HOME):
                 narrow = browser.new_page(viewport={'width': 320, 'height': 700})

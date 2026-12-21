@@ -5,7 +5,7 @@
    Offline, the cache answers. Each deploy ships a new CACHE id and the old
    cache is deleted only after the new one is fully written. */
 
-const CACHE = 'openpay-v46';
+const CACHE = 'openpay-v47';
 
 const SHELL = [
   './',
@@ -14,6 +14,7 @@ const SHELL = [
   './webapp.js',
   './styles.css',
   './app.js',
+  './vendor/qrcode.js',
   './manifest.webmanifest',
   './fonts/Inter-Regular.ttf',
   './fonts/SpaceGrotesk-Medium.ttf',

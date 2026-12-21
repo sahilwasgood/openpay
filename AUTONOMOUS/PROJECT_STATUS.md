@@ -59,6 +59,7 @@ OpenPay is a single installable PWA. The Android app, APK, F-Droid and Play Prot
 | OP-47 | Precise pending timeline | COMPLETED | Wording now distinguishes payee-not-credited T+1 from merchant-confirmation T+5, sources recorded in docs/PENDING.md |
 | OP-48 | Pending row reuse guard | COMPLETED | Tapping a pending row warns to check bank SMS instead of inviting a duplicate payment, smoke test asserts both |
 | OP-49 | Offline asset matching and safer data flows | COMPLETED | Cache lookup ignores asset version queries for first-offline use, paid reuse preserves paise, restore validates backups, Pay validation matches Recharge rules, duplicate pending taps are guarded, toasts and scanner cleanup fixed, 60 tests pass |
+| OP-50 | Clean-room feature and APK security review | COMPLETED | Public ZeroNetPay pages, supplied APK static inventory, and comparable open-source projects mapped in docs/FEATURE_MAP.md and docs/APK_SECURITY_REVIEW.md; voice, SMS/UTR, My QR, setup, favourites, sounds, display controls and history actions implemented originally |
 
 ## Architecture decision
 

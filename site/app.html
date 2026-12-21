@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0D0F0E">
 <meta name="color-scheme" content="light dark">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=46">
+<link rel="stylesheet" href="styles.css?v=47">
 </head>
 <body class="webapp">
 <a class="skip" href="#top">Skip to content</a>
@@ -65,6 +65,8 @@
       </details>
 
       <div class="payeelist" id="payeelist"></div>
+      <div class="payeelist" id="favlist" aria-label="Favourite payees"></div>
+      <button class="btn btn-ghost btn-sm" id="favSaveBtn" type="button">Save favourite</button>
       <label class="f-label" for="pName" data-i="lbl_payee">Payee name</label>
       <input id="pName" type="text" autocomplete="off" placeholder="Meera's Chai Stall">
       <label class="f-label" for="pVpa" data-i="lbl_vpa">UPI ID</label>
@@ -77,6 +79,8 @@
       <input id="pIfsc" type="text" autocapitalize="characters" autocomplete="off" maxlength="11" placeholder="SBIN0123456">
       <label class="f-label" for="pAmt" data-i="lbl_amt">Amount, rupees</label>
       <input id="pAmt" type="number" inputmode="numeric" min="1" placeholder="45">
+      <label class="f-label" for="pNote">Payment note, optional</label>
+      <input id="pNote" type="text" maxlength="50" autocomplete="off" placeholder="What is this payment for?">
 
       <div class="railbox" id="railbox" aria-live="polite"></div>
       <p class="app-note" id="railGuide" aria-live="polite"></p>
@@ -219,6 +223,71 @@
       <button class="btn btn-ghost btn-sm" id="voiceTestBtn" type="button">Test voice alert</button>
 
       <div class="setrow col">
+        <strong>Bank and SIM setup</strong>
+        <span>Stored only in this browser. A web app cannot detect SIM slots or place a test call silently; test buttons open the normal dialer.</span>
+        <label class="f-label" for="setupBank">Primary bank</label>
+        <input id="setupBank" type="text" list="bankList" autocomplete="off" placeholder="Search bank name">
+        <datalist id="bankList">
+          <option value="State Bank of India"></option><option value="HDFC Bank"></option><option value="ICICI Bank"></option>
+          <option value="Punjab National Bank"></option><option value="Bank of Baroda"></option><option value="Canara Bank"></option>
+          <option value="Union Bank of India"></option><option value="Axis Bank"></option><option value="Kotak Mahindra Bank"></option>
+          <option value="IndusInd Bank"></option><option value="Bank of India"></option><option value="Central Bank of India"></option>
+        </datalist>
+        <label class="f-label" for="setupPrimarySim">Primary SIM carrier</label>
+        <select id="setupPrimarySim">
+          <option value="">Use the carrier toggle on Pay</option>
+          <option value="jio">Jio</option><option value="airtel">Airtel</option><option value="vi">Vi</option><option value="bsnl">BSNL</option><option value="other">Other</option>
+        </select>
+        <label class="f-label" for="setupSecondarySim">Secondary SIM carrier, optional</label>
+        <select id="setupSecondarySim">
+          <option value="">None</option>
+          <option value="jio">Jio</option><option value="airtel">Airtel</option><option value="vi">Vi</option><option value="bsnl">BSNL</option><option value="other">Other</option>
+        </select>
+        <label class="f-label"><input type="checkbox" id="setupDualSim"> Dual SIM phone: choose the bank-linked SIM when the dialer asks</label>
+        <div class="row-gap">
+          <a class="btn btn-ghost btn-sm" href="tel:*99*3%23">Test *99# balance</a>
+          <a class="btn btn-ghost btn-sm" href="tel:08045163666">Test 123Pay IVR</a>
+        </div>
+        <label class="f-label"><input type="checkbox" id="setupUssdWorks"> *99# worked on this phone</label>
+        <label class="f-label"><input type="checkbox" id="setupIvrWorks"> UPI 123Pay worked on this phone</label>
+        <p class="app-note" id="setupStatus" aria-live="polite"></p>
+      </div>
+
+      <div class="setrow col">
+        <strong>My UPI QR</strong>
+        <span>Generate a receive QR locally. It never uploads your UPI ID.</span>
+        <label class="f-label" for="myQrName">Your name</label>
+        <input id="myQrName" type="text" autocomplete="off" placeholder="Your name">
+        <label class="f-label" for="myQrVpa">Your UPI ID</label>
+        <input id="myQrVpa" type="text" autocapitalize="none" autocomplete="off" placeholder="mobile@upi">
+        <label class="f-label" for="myQrAmt">Fixed amount, optional</label>
+        <input id="myQrAmt" type="number" inputmode="numeric" min="1" placeholder="No fixed amount">
+        <div class="myqr-box" id="myQrBox" aria-live="polite"></div>
+        <div class="row-gap">
+          <button class="btn btn-ghost btn-sm" id="myQrCopyBtn" type="button">Copy UPI ID</button>
+          <button class="btn btn-ghost btn-sm" id="myQrDownloadBtn" type="button">Download QR</button>
+          <button class="btn btn-ghost btn-sm" id="myQrShareBtn" type="button">Share QR link</button>
+        </div>
+      </div>
+
+      <div class="setrow col">
+        <strong>Sound and display</strong>
+        <label class="f-label" for="successSound">Success sound</label>
+        <select id="successSound"><option value="voice">Voice</option><option value="chime">Chime</option><option value="off">Off</option></select>
+        <label class="f-label" for="tapSound">Tap sound</label>
+        <select id="tapSound"><option value="off">Off</option><option value="pop">Pop</option><option value="click">Click</option></select>
+        <label class="f-label"><input type="checkbox" id="reduceBlur"> Reduce blur</label>
+        <label class="f-label"><input type="checkbox" id="reduceMotion"> Reduce animation</label>
+        <button class="btn btn-ghost btn-sm" id="notifyBtn" type="button">Enable payment notifications</button>
+        <p class="app-note" id="notifyStatus" aria-live="polite"></p>
+      </div>
+
+      <div class="setrow col">
+        <strong>Browser permissions</strong>
+        <span id="permStatus">Checking this browser…</span>
+      </div>
+
+      <div class="setrow col">
         <strong data-i="lbl_backup">Backup and restore</strong>
         <span data-i="lbl_backup_sub">Browser storage can be cleared by the browser. Export keeps your history and settings.</span>
         <div class="row-gap">
@@ -310,10 +379,11 @@
   </div>
 </div>
 
-<script src="app.js?v=46" defer></script>
-<script src="webapp.js?v=46" defer></script>
+<script src="app.js?v=47" defer></script>
+<script src="vendor/qrcode.js?v=47" defer></script>
+<script src="webapp.js?v=47" defer></script>
 <script>
-window.__OP_VERSION__ = 'v46';
+window.__OP_VERSION__ = 'v47';
 (function () {
   if (!navigator.onLine || !window.fetch) return;
   fetch(location.href, { cache: 'reload' }).then(function (r) { return r.text(); })

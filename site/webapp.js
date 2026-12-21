@@ -69,13 +69,14 @@
   }
 
   // @rail-start
-  function railLink(rail, vpa, name, amt, phone) {
+  function railLink(rail, vpa, name, amt, phone, note) {
     var rawAmt = String(amt);
     var amtText = /^\d+(\.\d+)?$/.test(rawAmt) ? rawAmt : String(Number(amt));
     if (rail === 'intent') {
       var u = 'upi://pay?pa=' + encodeURIComponent(vpa) +
         '&pn=' + encodeURIComponent(name || 'Payee') +
         '&am=' + amtText + '&cu=INR';
+      if (note) u += '&tn=' + encodeURIComponent(note);
       return {
         href: u,
         text: lang === 'hi' ? '₹' + amtText + ' UPI से भुगतान करें' : 'Pay Rs ' + amtText + ' by UPI'
@@ -145,6 +146,7 @@
     $('carrierBtn').textContent = carrierLabel();
     renderRecharge();
     renderPayees();
+    renderFavourites();
     renderHistory();
     refreshPay();
     applyElder();
@@ -212,6 +214,214 @@
       toast(t('Voice is not available in this browser', 'इस ब्राउज़र में आवाज़ उपलब्ध नहीं है'));
     }
   };
+
+  var successSound = LS.get('success_sound', 'voice');
+  var tapSound = LS.get('tap_sound', 'off');
+  var audioCtx = null;
+  function ensureAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+    return audioCtx;
+  }
+  function playTone(kind) {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      var now = ctx.currentTime;
+      var notes = kind === 'click' ? [1250] : kind === 'coins' ? [1568, 2093, 2637] : [880, 1318];
+      notes.forEach(function (freq, i) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, now + i * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.07 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.07 + 0.16);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.07);
+        osc.stop(now + i * 0.07 + 0.18);
+      });
+    } catch (e) {}
+  }
+  function notifyPayment(title, body) {
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(title, { body: body });
+      }
+    } catch (e) {}
+  }
+  function successFeedback(paise, received) {
+    if (successSound === 'chime') playTone('chime');
+    else if (successSound === 'coins') playTone('coins');
+    speakPayment(paise, received);
+    notifyPayment(received ? t('Payment received', 'भुगतान प्राप्त हुआ') : t('Payment marked paid', 'भुगतान चिह्नित किया'), '₹' + rupees(paise));
+  }
+  document.addEventListener('click', function (e) {
+    if (tapSound === 'off') return;
+    if (e.target && e.target.closest && e.target.closest('button, a.btn, .chip')) playTone(tapSound);
+  }, true);
+
+  var setup = LS.get('setup', {});
+  if (!setup || typeof setup !== 'object' || Array.isArray(setup)) setup = {};
+  function setupText() {
+    var parts = [];
+    if (setup.bank) parts.push(setup.bank);
+    if (setup.primary) parts.push(t('Primary: ', 'मुख्य: ') + setup.primary);
+    if (setup.ussdWorks) parts.push('*99# ' + t('works', 'चलता है'));
+    if (setup.ivrWorks) parts.push('123Pay ' + t('works', 'चलता है'));
+    return parts.length ? parts.join(' · ') : t('No bank or SIM setup saved yet.', 'अभी कोई बैंक या SIM सेटअप सहेजा नहीं गया।');
+  }
+  function refreshSetup() {
+    $('setupBank').value = setup.bank || '';
+    $('setupPrimarySim').value = setup.primary || '';
+    $('setupSecondarySim').value = setup.secondary || '';
+    $('setupDualSim').checked = !!setup.dual;
+    $('setupUssdWorks').checked = !!setup.ussdWorks;
+    $('setupIvrWorks').checked = !!setup.ivrWorks;
+    $('setupStatus').textContent = setupText();
+    if (setup.primary) {
+      state.carrier = setup.primary === 'jio' ? 'jio' : 'other';
+      $('carrierBtn').textContent = carrierLabel();
+    }
+  }
+  function saveSetup() {
+    setup.bank = $('setupBank').value.trim();
+    setup.primary = $('setupPrimarySim').value;
+    setup.secondary = $('setupSecondarySim').value;
+    setup.dual = $('setupDualSim').checked;
+    setup.ussdWorks = $('setupUssdWorks').checked;
+    setup.ivrWorks = $('setupIvrWorks').checked;
+    LS.set('setup', setup);
+    refreshSetup();
+    refreshPay();
+  }
+  ['setupBank', 'setupPrimarySim', 'setupSecondarySim', 'setupDualSim', 'setupUssdWorks', 'setupIvrWorks'].forEach(function (id) {
+    var node = $(id);
+    node.addEventListener('input', saveSetup);
+    node.addEventListener('change', saveSetup);
+  });
+
+  var myQr = LS.get('myqr', {});
+  if (!myQr || typeof myQr !== 'object' || Array.isArray(myQr)) myQr = {};
+  function myQrPayload() {
+    var vpa = ($('myQrVpa').value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+$/.test(vpa)) return null;
+    var name = $('myQrName').value.trim();
+    var amt = $('myQrAmt').value.trim();
+    var payload = 'upi://pay?pa=' + encodeURIComponent(vpa);
+    if (name) payload += '&pn=' + encodeURIComponent(name);
+    if (/^\d+(\.\d{1,2})?$/.test(amt) && Number(amt) > 0) payload += '&am=' + amt;
+    return payload + '&cu=INR&tn=OpenPay';
+  }
+  function renderMyQr() {
+    var box = $('myQrBox');
+    if (!box) return;
+    var payload = myQrPayload();
+    if (!payload) {
+      box.innerHTML = '<p class="app-note">' + t('Enter your UPI ID to generate your QR.', 'अपना QR बनाने के लिए UPI ID डालें।') + '</p>';
+      return;
+    }
+    if (typeof qrcode === 'undefined') {
+      box.innerHTML = '<p class="app-note">' + t('QR generator unavailable in this browser.', 'इस ब्राउज़र में QR जनरेटर उपलब्ध नहीं है।') + '</p>';
+      return;
+    }
+    try {
+      var qr = qrcode(0, 'M');
+      qr.addData(payload);
+      qr.make();
+      box.innerHTML = qr.createSvgTag(6, 0, 'OpenPay UPI QR', 'OpenPay UPI QR');
+    } catch (e) {
+      box.innerHTML = '<p class="app-note">' + t('That UPI ID is too long for a QR code.', 'यह UPI ID QR के लिए बहुत लंबी है।') + '</p>';
+    }
+  }
+  function saveMyQr() {
+    myQr = { name: $('myQrName').value.trim(), vpa: $('myQrVpa').value.trim(), amt: $('myQrAmt').value.trim() };
+    LS.set('myqr', myQr);
+    renderMyQr();
+  }
+  ['myQrName', 'myQrVpa', 'myQrAmt'].forEach(function (id) {
+    $(id).addEventListener('input', saveMyQr);
+  });
+  $('myQrCopyBtn').onclick = function () {
+    var vpa = $('myQrVpa').value.trim();
+    if (!vpa || !navigator.clipboard) { toast(t('Copy is not available in this browser', 'इस ब्राउज़र में कॉपी उपलब्ध नहीं है')); return; }
+    navigator.clipboard.writeText(vpa).then(function () {
+      toast(t('UPI ID copied', 'UPI ID कॉपी किया गया'));
+    }).catch(function () {});
+  };
+  $('myQrDownloadBtn').onclick = function () {
+    var svg = $('myQrBox').querySelector('svg');
+    if (!svg) { toast(t('Generate the QR first', 'पहले QR बनाएँ')); return; }
+    var xml = new XMLSerializer().serializeToString(svg);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }));
+    a.download = 'openpay-my-qr.svg';
+    a.click();
+  };
+  $('myQrShareBtn').onclick = function () {
+    var payload = myQrPayload();
+    if (!payload) { toast(t('Enter your UPI ID first', 'पहले अपनी UPI ID डालें')); return; }
+    if (navigator.share) navigator.share({ title: 'OpenPay UPI QR', text: payload }).catch(function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(payload).then(function () {
+      toast(t('QR link copied', 'QR लिंक कॉपी किया गया'));
+    }).catch(function () {});
+  };
+
+  $('successSound').value = successSound;
+  $('successSound').addEventListener('change', function () {
+    successSound = this.value;
+    LS.set('success_sound', successSound);
+    if (successSound === 'chime') playTone('chime');
+    if (successSound === 'coins') playTone('coins');
+  });
+  $('tapSound').value = tapSound;
+  $('tapSound').addEventListener('change', function () {
+    tapSound = this.value;
+    LS.set('tap_sound', tapSound);
+    if (tapSound !== 'off') playTone(tapSound);
+  });
+
+  var reduceBlur = LS.get('reduce_blur', false);
+  var reduceMotion = LS.get('reduce_motion', false);
+  function applyDisplay() {
+    document.documentElement.classList.toggle('reduce-blur', reduceBlur);
+    document.documentElement.classList.toggle('reduce-motion', reduceMotion);
+    $('reduceBlur').checked = reduceBlur;
+    $('reduceMotion').checked = reduceMotion;
+    LS.set('reduce_blur', reduceBlur);
+    LS.set('reduce_motion', reduceMotion);
+  }
+  $('reduceBlur').addEventListener('change', function () { reduceBlur = this.checked; applyDisplay(); });
+  $('reduceMotion').addEventListener('change', function () { reduceMotion = this.checked; applyDisplay(); });
+
+  function refreshNotify() {
+    var status = $('notifyStatus');
+    var btn = $('notifyBtn');
+    if (!('Notification' in window)) {
+      btn.textContent = t('Notifications unavailable', 'नोटिफ़िकेशन उपलब्ध नहीं');
+      status.textContent = t('This browser does not support notifications.', 'यह ब्राउज़र नोटिफ़िकेशन नहीं देता।');
+      return;
+    }
+    btn.textContent = Notification.permission === 'granted'
+      ? t('Notifications on', 'नोटिफ़िकेशन चालू') : t('Enable payment notifications', 'भुगतान नोटिफ़िकेशन चालू करें');
+    status.textContent = t('Notification permission: ', 'नोटिफ़िकेशन अनुमति: ') + Notification.permission;
+  }
+  $('notifyBtn').onclick = function () {
+    if (!('Notification' in window)) { refreshNotify(); return; }
+    Notification.requestPermission().then(function () { refreshNotify(); }).catch(function () {});
+  };
+
+  function refreshPermissions() {
+    var parts = [];
+    parts.push(t('Camera QR: ', 'कैमरा QR: ') + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? t('browser supported', 'ब्राउज़र समर्थित') : t('unavailable', 'उपलब्ध नहीं')));
+    parts.push(t('QR import/detect: ', 'QR इंपोर्ट/डिटेक्ट: ') + (typeof BarcodeDetector !== 'undefined' ? t('supported', 'समर्थित') : t('unavailable', 'उपलब्ध नहीं')));
+    parts.push(t('Contacts: ', 'कॉन्टैक्ट: ') + (navigator.contacts ? t('supported', 'समर्थित') : t('unavailable', 'उपलब्ध नहीं')));
+    parts.push(t('Voice: ', 'आवाज़: ') + ('speechSynthesis' in window ? t('supported', 'समर्थित') : t('unavailable', 'उपलब्ध नहीं')));
+    parts.push(t('Notifications: ', 'नोटिफ़िकेशन: ') + ('Notification' in window ? Notification.permission : t('unsupported', 'असमर्थित')));
+    $('permStatus').textContent = parts.join(' · ');
+  }
 
   var payerName = LS.get('name', '');
   $('setName').value = payerName;
@@ -319,6 +529,69 @@
 
 
 
+  function getFavourites() {
+    var list = LS.get('favourites', []);
+    return Array.isArray(list) ? list.filter(function (p) { return p && typeof p === 'object'; }) : [];
+  }
+  function renderFavourites() {
+    var box = $('favlist');
+    if (!box) return;
+    box.innerHTML = '';
+    getFavourites().forEach(function (p, index) {
+      var wrap = document.createElement('span');
+      wrap.className = 'payee-chip';
+      var c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'linklike';
+      c.textContent = p.name || p.vpa || p.phone || p.account || 'Favourite';
+      c.onclick = function () {
+        $('pName').value = p.name || '';
+        $('pVpa').value = p.vpa || '';
+        $('pPhone').value = p.phone || '';
+        $('pAccount').value = p.account || '';
+        $('pIfsc').value = p.ifsc || '';
+        $('pNote').value = p.note || '';
+        refreshPay();
+        toast(t('Favourite filled', 'पसंदीदा भर दिया'));
+      };
+      var rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'linklike';
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', t('Remove favourite', 'पसंदीदा हटाएँ'));
+      rm.onclick = function () {
+        var list = getFavourites();
+        list.splice(index, 1);
+        LS.set('favourites', list);
+        renderFavourites();
+      };
+      wrap.appendChild(c);
+      wrap.appendChild(rm);
+      box.appendChild(wrap);
+    });
+  }
+  $('favSaveBtn').onclick = function () {
+    var entry = {
+      name: $('pName').value.trim(), vpa: $('pVpa').value.trim(),
+      phone: $('pPhone').value.trim().replace(/\D/g, ''),
+      account: $('pAccount').value.replace(/\D/g, ''),
+      ifsc: $('pIfsc').value.trim().toUpperCase(), note: $('pNote').value.trim()
+    };
+    if (!entry.name && !entry.vpa && !entry.phone && !entry.account) {
+      toast(t('Enter a payee first', 'पहले प्राप्तकर्ता दर्ज करें'));
+      return;
+    }
+    var list = getFavourites().filter(function (p) {
+      return !((entry.vpa && p.vpa === entry.vpa) ||
+        (!entry.vpa && entry.phone && p.phone === entry.phone) ||
+        (!entry.vpa && !entry.phone && entry.account && p.account === entry.account));
+    });
+    list.unshift(entry);
+    LS.set('favourites', list.slice(0, 12));
+    renderFavourites();
+    toast(t('Favourite saved', 'पसंदीदा सहेजा गया'));
+  };
+
   function refreshPay() {
     var name = $('pName').value.trim();
     var vpa = $('pVpa').value.trim();
@@ -331,6 +604,16 @@
     var ok = amt && /^\d+(\.\d{1,2})?$/.test(amt) && Number(amt) > 0 && (vpa || phone || validAccount) && !accountBad;
     var rail = ok ? pickRail(vpa, phone, validAccount) : 'none';
     if (rail === 'ivr' && !validMobile(phone)) rail = 'none';
+    var amtNum = Number(amt);
+    var capMessage = '';
+    if (rail === 'ussd' && amtNum > 5000) {
+      if (validMobile(phone) && amtNum <= 10000) rail = 'ivr';
+      else { rail = 'none'; capMessage = t('*99# is capped at Rs 5,000 per payment. Add a valid phone for 123Pay up to Rs 10,000, lower the amount, or wait for data.', '*99# की सीमा प्रति भुगतान ₹5,000 है। ₹10,000 तक 123Pay के लिए मान्य फ़ोन जोड़ें, रक़म घटाएँ, या डेटा का इंतज़ार करें।'); }
+    }
+    if (rail === 'ivr' && amtNum > 10000) {
+      rail = 'none';
+      capMessage = t('123Pay is capped at Rs 10,000 per payment. Lower the amount or use data with a UPI ID.', '123Pay की सीमा प्रति भुगतान ₹10,000 है। रक़म घटाएँ या UPI ID के साथ डेटा इस्तेमाल करें।');
+    }
     $('railbox').textContent = railText(rail);
     if (accountBad) {
       $('railbox').textContent = t(
@@ -338,6 +621,7 @@
         '9 से 18 अंकों का खाता नंबर और मान्य 11 अक्षरों का IFSC दर्ज करें (जैसे SBIN0123456)।'
       );
     }
+    if (capMessage) $('railbox').textContent = capMessage;
     var guide = $('railGuide');
     if (guide) {
       if (rail === 'intent') guide.textContent = t('1 · Confirm the payee and ₹' + amt + ' in your UPI app. 2 · Enter your PIN there; OpenPay never sees it.', '1 · अपने UPI ऐप में प्राप्तकर्ता और ₹' + amt + ' की पुष्टि करें। 2 · PIN वहीं डालें; OpenPay उसे कभी नहीं देखता।');
@@ -346,7 +630,8 @@
       else if (rail === 'ivr') guide.textContent = t('Listen for the bank prompts. Enter your UPI PIN on the call keypad only when asked.', 'बैंक के निर्देश सुनें। UPI PIN केवल पूछे जाने पर कॉल कीपैड पर डालें।');
       else guide.textContent = '';
     }
-    var link = ok ? railLink(rail, vpa, name, amt, phone) : null;
+    var note = $('pNote') ? $('pNote').value.trim() : '';
+    var link = ok ? railLink(rail, vpa, name, amt, phone, note) : null;
     if (!link && ok && rail === 'ivr') {
       $('railbox').textContent = t(
         'IVR 123Pay needs whole rupees. Drop the paise or use a UPI ID with data.',
@@ -370,7 +655,7 @@
     var payment = {
       at: Date.now(), rail: rail, name: name, vpa: vpa || '', phone: phone || '',
       paise: Math.round(Number(amt) * 100), state: 'pending',
-      dir: 'sent', utr: '', account: '', ifsc: ''
+      dir: 'sent', utr: '', account: '', ifsc: '', note: ''
     };
     if (extra) {
       if (extra.dir) payment.dir = extra.dir;
@@ -378,6 +663,7 @@
       if (extra.utr) payment.utr = extra.utr;
       if (extra.account) payment.account = extra.account;
       if (extra.ifsc) payment.ifsc = extra.ifsc;
+      if (extra.note) payment.note = String(extra.note).slice(0, 80);
     }
     state.payments.unshift(payment);
     state.payments = state.payments.slice(0, 300);
@@ -589,7 +875,7 @@
       var sub = document.createElement('span');
       sub.className = 'mono dim';
       sub.textContent = dateLabel(p.at) + ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state) +
-        (p.utr ? ' · UTR ' + p.utr : '');
+        (p.utr ? ' · UTR ' + p.utr : '') + (p.note ? ' · ' + p.note : '');
       left.appendChild(b); left.appendChild(sub);
       if (p.state === 'pending') {
         var note = document.createElement('p');
@@ -606,7 +892,7 @@
       act.onclick = function () {
         p.state = p.state === 'pending' ? 'paid' : 'pending';
         save(); renderHistory();
-        if (p.state === 'paid') speakPayment(p.paise, paymentDir(p) === 'received');
+        if (p.state === 'paid') successFeedback(p.paise, paymentDir(p) === 'received');
       };
       left.style.cursor = 'pointer';
       left.onclick = function () {
@@ -625,12 +911,42 @@
         $('pPhone').value = p.phone || '';
         $('pAccount').value = p.account || '';
         $('pIfsc').value = p.ifsc || '';
+        $('pNote').value = p.note || '';
         $('pAmt').value = p.paise ? rupees(p.paise) : '';
         switchTab('pay');
         refreshPay();
         toast(t('Filled, pay again', 'भर गया, फिर से भुगतान करें'));
       };
-      row.appendChild(left); row.appendChild(act);
+      var actions = document.createElement('div');
+      actions.className = 'hrow-actions';
+      var shareBtn = document.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.className = 'linklike';
+      shareBtn.textContent = t('Share', 'साझा करें');
+      shareBtn.onclick = function () {
+        var receipt = dateLabel(p.at) + ' · ' + t('Rs ', '₹ ') + rupees(p.paise) + ' · ' +
+          (p.name || p.vpa || p.phone || (p.account ? '••' + String(p.account).slice(-4) : '')) +
+          ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state) +
+          (p.utr ? ' · UTR ' + p.utr : '') + (p.note ? ' · ' + p.note : '');
+        if (navigator.share) navigator.share({ title: 'OpenPay receipt', text: receipt }).catch(function () {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(receipt).then(function () {
+          toast(t('Receipt copied', 'रसीद कॉपी की गई'));
+        }).catch(function () {});
+      };
+      var deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'linklike';
+      deleteBtn.textContent = t('Delete', 'हटाएँ');
+      deleteBtn.onclick = function () {
+        if (!confirm(t('Delete this transaction?', 'यह लेन-देन हटाएँ?'))) return;
+        var index = state.payments.indexOf(p);
+        if (index !== -1) state.payments.splice(index, 1);
+        save(); renderHistory();
+      };
+      actions.appendChild(act);
+      actions.appendChild(shareBtn);
+      actions.appendChild(deleteBtn);
+      row.appendChild(left); row.appendChild(actions);
       box.appendChild(row);
     });
   }
@@ -640,7 +956,8 @@
       return dateLabel(p.at) + ' · ' + t('Rs ', '₹ ') + rupees(p.paise) + ' · ' +
         (p.name || p.vpa || p.phone || (p.account ? '••' + String(p.account).slice(-4) : '')) +
         ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state) +
-        (p.utr ? ' · UTR ' + p.utr : '') + (p.ifsc ? ' · IFSC ' + p.ifsc : '');
+        (p.utr ? ' · UTR ' + p.utr : '') + (p.ifsc ? ' · IFSC ' + p.ifsc : '') +
+        (p.note ? ' · Note: ' + p.note : '');
     }).join('\n') || t('No payments yet.', 'अभी कुछ नहीं।');
     if (navigator.share) navigator.share({ text: text }).catch(function () {});
     else {
@@ -685,7 +1002,7 @@
       (parsed.balancePaise ? ' Balance Rs ' + rupees(parsed.balancePaise) + '.' : ''),
       'मेल खा गया और भुगतान चिह्नित किया।' + (parsed.utr ? ' UTR ' + parsed.utr + '।' : '') +
       (parsed.balancePaise ? ' बैलेंस ₹' + rupees(parsed.balancePaise) + '।' : ''));
-    speakPayment(match.paise, paymentDir(match) === 'received');
+    successFeedback(match.paise, paymentDir(match) === 'received');
   };
 
   $('recvAddBtn').onclick = function () {
@@ -708,7 +1025,7 @@
     histFilter = 'all';
     $('histFilter').value = 'all';
     renderHistory();
-    speakPayment(payment.paise, true);
+    successFeedback(payment.paise, true);
     toast(t('Received payment logged', 'प्राप्त भुगतान दर्ज किया गया'));
   };
 
@@ -976,7 +1293,7 @@
     });
   });
 
-  ['pName', 'pVpa', 'pPhone', 'pAccount', 'pIfsc', 'pAmt'].forEach(function (id) {
+  ['pName', 'pVpa', 'pPhone', 'pAccount', 'pIfsc', 'pAmt', 'pNote'].forEach(function (id) {
     $(id).addEventListener('input', refreshPay);
   });
 
@@ -999,7 +1316,8 @@
       return;
     }
     recordPayment(pickRail(vpa, phone, validAccount), name, vpa, phone, amt, {
-      account: validAccount ? account : '', ifsc: validAccount ? ifsc : ''
+      account: validAccount ? account : '', ifsc: validAccount ? ifsc : '',
+      note: $('pNote') ? $('pNote').value.trim() : ''
     });
     toast(t('Saved as pending. Check your bank SMS to confirm.',
       'लंबित के रूप में सहेजा गया। पुष्टि के लिए बैंक SMS देखें।'));
@@ -1032,9 +1350,18 @@
     toastTimer = setTimeout(function () { t.remove(); }, 2600);
   }
 
+  $('myQrName').value = myQr.name || payerName;
+  $('myQrVpa').value = myQr.vpa || '';
+  $('myQrAmt').value = myQr.amt || '';
+  refreshSetup();
+  applyDisplay();
+  refreshNotify();
+  refreshPermissions();
+  renderMyQr();
   routeIncomingSafe();
   applyLang();
   applyElder();
   renderPayees();
+  renderFavourites();
   refreshPay();
 })();
