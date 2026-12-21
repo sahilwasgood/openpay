@@ -42,7 +42,7 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/*.apk dist/
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/OpenPay-${GITHUB_REF_NAME}.apk"
           ls -lh dist
       - uses: actions/upload-artifact@v4
         with:
