@@ -32,6 +32,10 @@ test('network-first fetches bypass the browser cache', () => {
   assert.match(sw, /cache:\s*['"]no-store['"]/);
 });
 
+test('offline cache lookup ignores the asset version query', () => {
+  assert.match(sw, /ignoreSearch:\s*true/);
+});
+
 test('HTML pages carry a version marker for stale-page detection', () => {
   assert.match(html, /__OP_VERSION__/);
   assert.match(html, /cache:\s*['"]reload['"]/);

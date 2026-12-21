@@ -58,6 +58,7 @@ OpenPay is a single installable PWA. The Android app, APK, F-Droid and Play Prot
 | OP-46 | Pending payment guidance | COMPLETED | Pending history rows explain not to re-pay and the T+1/T+5 timeline, short rail labels prevent action-button wrapping, smoke test asserts both |
 | OP-47 | Precise pending timeline | COMPLETED | Wording now distinguishes payee-not-credited T+1 from merchant-confirmation T+5, sources recorded in docs/PENDING.md |
 | OP-48 | Pending row reuse guard | COMPLETED | Tapping a pending row warns to check bank SMS instead of inviting a duplicate payment, smoke test asserts both |
+| OP-49 | Offline asset matching and safer data flows | COMPLETED | Cache lookup ignores asset version queries for first-offline use, paid reuse preserves paise, restore validates backups, Pay validation matches Recharge rules, duplicate pending taps are guarded, toasts and scanner cleanup fixed, 60 tests pass |
 
 ## Architecture decision
 
@@ -69,7 +70,7 @@ The "Found 0 artifacts" failure was traced: `upload-pages-artifact` succeeds, th
 
 ## Final verification
 
-No videos ship in the site. `node --test tests/*.test.js` reports 56 pass and 0 fail, and `python3 tests/browser-smoke.py` passes both locally and in CI. Manifest and every service-worker shell entry resolve on disk. Live service worker is v40.
+No videos ship in the site. `node --test tests/*.test.js` reports 60 pass and 0 fail, and `python3 tests/browser-smoke.py` passes both locally and in CI. Manifest and every service-worker shell entry resolve on disk. Live service worker is v46.
 
 ## Resource note
 

@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="OpenPay">
-<link rel="stylesheet" href="styles.css?v=45">
+<link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
 <a class="skip" href="#top">Skip to content</a>
@@ -97,7 +97,7 @@
         <div class="rail-ico">☎</div>
         <h3>IVR · UPI 123Pay</h3>
         <p class="needs"><span>Signal</span></p>
-        <p>Jio carries no USSD, so OpenPay opens the 123Pay line and keys in the details with tones.</p>
+        <p>On Jio, OpenPay opens the 123Pay voice line and keys in the details with tones.</p>
         <p class="limit">₹10,000 per payment</p>
       </article>
     </div>
@@ -135,7 +135,7 @@
         </div>
         <div class="glass rc-card">
           <h4 class="rc-card-h">Voice and operator menus</h4>
-          <p class="rc-mini">UPI 123Pay opens the voice line for a Mobile Recharge menu, paid from your bank over UPI. Operator menus spend existing balance or a voucher, not bank money.</p>
+          <p class="rc-mini">UPI 123Pay opens the voice line; if your bank offers a Mobile Recharge biller there, you can use it. Operator menus spend existing balance or a voucher, not bank money.</p>
           <p class="rc-mini">Jio has no USSD. Use the 123Pay call or the operator's own app.</p>
         </div>
       </div>
@@ -236,7 +236,7 @@
   </div>
 </footer>
 
-<script src="app.js?v=45" defer></script>
+<script src="app.js?v=46" defer></script>
 <script>
 (function () {
   var rails = document.querySelector('.rails');
@@ -245,13 +245,13 @@
   var net = 'online';
   var jio = false;
   function render() {
-    rails.setAttribute('data-state', net === 'online' ? 'full' : 'signal');
+    rails.setAttribute('data-state', net === 'online' ? 'full' : net === 'none' ? 'none' : 'signal');
     copy.textContent = net === 'online'
       ? 'With data, OpenPay builds a UPI link and hands it to your UPI app.'
       : net === 'none'
         ? 'With no network at all there is no rail to dial. Open a browser window again when you have a signal.'
         : jio
-          ? 'Jio carries no USSD, so OpenPay opens the UPI 123Pay voice line and keys in the details.'
+          ? 'On Jio, OpenPay opens the UPI 123Pay voice line and keys in the details.'
           : 'With signal only, OpenPay opens the *99# carrier menu on Airtel, Vi or BSNL.';
     document.querySelectorAll('.board .seg').forEach(function (b) {
       var on = b.dataset.net === net || (b.dataset.carrier === 'jio' && jio);
@@ -270,7 +270,7 @@
 })();
 </script>
 <script>
-window.__OP_VERSION__ = 'v45';
+window.__OP_VERSION__ = 'v46';
 (function () {
   if (!navigator.onLine || !window.fetch) return;
   fetch(location.href, { cache: 'reload' }).then(function (r) { return r.text(); })

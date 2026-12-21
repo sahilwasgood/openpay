@@ -17,7 +17,12 @@ if (from < 0 || to < 0 || to < from) {
     assert.fail('missing @rail-start / @rail-end markers');
   });
 } else {
-  const sandbox = { encodeURIComponent, t: (en) => en, lang: 'en' };
+  const sandbox = {
+    encodeURIComponent,
+    t: (en) => en,
+    lang: 'en',
+    mobileDigits: (s) => (s || '').replace(/\D/g, '')
+  };
   vm.createContext(sandbox);
   vm.runInContext(source.slice(from + START.length, to) + '\nthis.railLink = railLink;', sandbox);
   const railLink = sandbox.railLink;

@@ -5,7 +5,7 @@
    Offline, the cache answers. Each deploy ships a new CACHE id and the old
    cache is deleted only after the new one is fully written. */
 
-const CACHE = 'openpay-v45';
+const CACHE = 'openpay-v46';
 
 const SHELL = [
   './',
@@ -57,8 +57,16 @@ self.addEventListener('fetch', (e) => {
         }
         return res;
       })
-      .catch(() =>
-        caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
-      )
+      .catch(async () => {
+        // Versioned ?v= requests must still find the bare precached files.
+        const hit = await caches.match(req, { ignoreSearch: true });
+        if (hit) return hit;
+        if (req.mode === 'navigate') {
+          const path = new URL(req.url).pathname;
+          const shell = path.endsWith('/app.html') ? './app.html' : './index.html';
+          return caches.match(shell);
+        }
+        return Response.error();
+      })
   );
 });

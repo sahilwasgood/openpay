@@ -15,9 +15,10 @@
     set: function (k, v) { try { localStorage.setItem('op_' + k, JSON.stringify(v)); } catch (e) {} }
   };
 
+  var storedPayments = LS.get('payments', []);
   var state = {
     carrier: LS.get('carrier', null),        // 'jio' | 'other'
-    payments: LS.get('payments', [])
+    payments: Array.isArray(storedPayments) ? storedPayments : []
   };
 
   function save() {
@@ -36,9 +37,10 @@
     return navigator.onLine ? 'online' : 'offline';
   }
 
-  function pickRail(vpa, phone) {
+  function pickRail(vpa, phone, accountValid) {
+    if (accountValid && !vpa && !phone) return 'ussd';
     var net = netKind();
-    if (net === 'online') return 'intent';
+    if (net === 'online') return vpa ? 'intent' : (phone ? 'ivr' : 'none');
     if (state.carrier === 'jio') return phone ? 'ivr' : 'none';
     return vpa ? 'ussd' : (phone ? 'ivr' : 'none');
   }
@@ -61,20 +63,22 @@
       : (RAILTXT[rail] || RAILTXT.none);
   }
   function railShort(rail) {
-    var en = { intent: 'UPI', ussd: 'USSD *99#', ivr: '123Pay' };
-    var hi = { intent: 'UPI', ussd: 'USSD *99#', ivr: '123Pay' };
+    var en = { intent: 'UPI', ussd: 'USSD *99#', ivr: '123Pay', received: 'Received' };
+    var hi = { intent: 'UPI', ussd: 'USSD *99#', ivr: '123Pay', received: 'प्राप्त' };
     return lang === 'hi' ? (hi[rail] || '') : (en[rail] || '');
   }
 
   // @rail-start
   function railLink(rail, vpa, name, amt, phone) {
+    var rawAmt = String(amt);
+    var amtText = /^\d+(\.\d+)?$/.test(rawAmt) ? rawAmt : String(Number(amt));
     if (rail === 'intent') {
       var u = 'upi://pay?pa=' + encodeURIComponent(vpa) +
         '&pn=' + encodeURIComponent(name || 'Payee') +
-        '&am=' + amt + '&cu=INR';
+        '&am=' + amtText + '&cu=INR';
       return {
         href: u,
-        text: lang === 'hi' ? '₹' + amt + ' UPI से भुगतान करें' : 'Pay Rs ' + amt + ' by UPI'
+        text: lang === 'hi' ? '₹' + amtText + ' UPI से भुगतान करें' : 'Pay Rs ' + amtText + ' by UPI'
       };
     }
     if (rail === 'ussd') return {
@@ -84,7 +88,7 @@
     if (rail === 'ivr') {
       if (!Number.isInteger(Number(amt))) return null;
       return {
-        href: 'tel:08045163666,,1,' + phone + ',,' + amt + ',,1',
+        href: 'tel:08045163666,,1,' + mobileDigits(phone) + ',,' + String(Number(amt)) + ',,1',
         text: lang === 'hi' ? '123Pay कॉल, नंबर दबेगा' : 'Call 123Pay, keyed in'
       };
     }
@@ -143,6 +147,8 @@
     renderPayees();
     renderHistory();
     refreshPay();
+    applyElder();
+    refreshVoiceControls();
   }
   $('langEn').onclick = function () { lang = 'en'; applyLang(); };
   $('langHi').onclick = function () { lang = 'hi'; applyLang(); };
@@ -159,6 +165,53 @@
     LS.set('elder', elder);
   }
   $('elderBtn').onclick = function () { elder = !elder; applyElder(); };
+
+  var voiceEnabled = LS.get('voice_enabled', false);
+  var voiceLang = LS.get('voice_lang', 'auto');
+  function voiceLocale() {
+    if (voiceLang && voiceLang !== 'auto') return voiceLang;
+    return lang === 'hi' ? 'hi-IN' : 'en-IN';
+  }
+  function refreshVoiceControls() {
+    $('voiceBtn').textContent = voiceEnabled ? t('On', 'चालू') : t('Off', 'बंद');
+    $('voiceBtn').classList.toggle('on', voiceEnabled);
+    $('voiceLang').value = voiceLang;
+  }
+  function speakPayment(paise, received) {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return;
+    try {
+      var locale = voiceLocale();
+      var amount = rupees(paise);
+      var text;
+      if (locale.indexOf('hi') === 0) text = received ? '₹' + amount + ' प्राप्त हुए' : '₹' + amount + ' भेजे गए';
+      else if (locale.indexOf('mr') === 0) text = received ? '₹' + amount + ' मिळाले' : '₹' + amount + ' पाठवले';
+      else text = received ? 'Received rupees ' + amount : 'Sent rupees ' + amount;
+      var utter = new SpeechSynthesisUtterance(text);
+      utter.lang = locale;
+      utter.rate = 0.96;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+  $('voiceBtn').onclick = function () {
+    voiceEnabled = !voiceEnabled;
+    LS.set('voice_enabled', voiceEnabled);
+    refreshVoiceControls();
+    if (voiceEnabled) speakPayment(5000, true);
+  };
+  $('voiceLang').addEventListener('change', function () {
+    voiceLang = this.value;
+    LS.set('voice_lang', voiceLang);
+  });
+  $('voiceTestBtn').onclick = function () {
+    var wasEnabled = voiceEnabled;
+    voiceEnabled = true;
+    speakPayment(5000, true);
+    voiceEnabled = wasEnabled;
+    if (!('speechSynthesis' in window)) {
+      toast(t('Voice is not available in this browser', 'इस ब्राउज़र में आवाज़ उपलब्ध नहीं है'));
+    }
+  };
 
   var payerName = LS.get('name', '');
   $('setName').value = payerName;
@@ -185,9 +238,17 @@
     r.onload = function () {
       try {
         var dump = JSON.parse(r.result);
-        var n = 0;
+        if (!dump || typeof dump !== 'object' || Array.isArray(dump)) throw new Error('bad backup');
+        ['op_payments', 'op_payees'].forEach(function (key) {
+          if (!Object.prototype.hasOwnProperty.call(dump, key)) return;
+          var value = dump[key];
+          if (typeof value === 'string') value = JSON.parse(value);
+          if (!Array.isArray(value)) throw new Error('bad backup list');
+          dump[key] = JSON.stringify(value);
+        });
+        if (!confirm(t('Replace the history and settings in this browser with the backup?', 'इस ब्राउज़र के इतिहास और सेटिंग्स को बैकअप से बदलें?'))) return;
         Object.keys(dump).forEach(function (k) {
-          if (k.indexOf('op_') === 0) { localStorage.setItem(k, dump[k]); n++; }
+          if (k.indexOf('op_') === 0) localStorage.setItem(k, dump[k]);
         });
         toast(t('Restored, reloading', 'पुनर्स्थापित, रीलोड हो रहा है'));
         setTimeout(function () { location.reload(); }, 800);
@@ -210,7 +271,7 @@
   }
   function routeIncoming() {
     var q = new URLSearchParams(location.search);
-    var shared = (q.get('text') || '') + ' ' + (q.get('url') || '') + ' ' + (q.get('title') || '');
+    var shared = (q.get('text') || '') + ' ' + (q.get('url') || '') + ' ' + (q.get('t') || q.get('title') || '');
     shared = shared.trim();
     if (shared) {
       var f = parseUpi(shared);
@@ -234,19 +295,24 @@
         $('pName').value = p.name || '';
         $('pVpa').value = p.vpa || '';
         $('pPhone').value = p.phone || '';
+        $('pAccount').value = p.account || '';
+        $('pIfsc').value = p.ifsc || '';
         refreshPay();
         toast(t('Filled', 'भर दिया'));
       };
       box.appendChild(c);
     });
   }
-  function rememberPayee(name, vpa, phone) {
+  function rememberPayee(name, vpa, phone, extra) {
     var list = LS.get('payees', []) || [];
-    var entry = { name: name || '', vpa: vpa || '', phone: phone || '' };
+    var entry = { name: name || '', vpa: vpa || '', phone: phone || '', account: '', ifsc: '' };
+    if (extra) { entry.account = extra.account || ''; entry.ifsc = extra.ifsc || ''; }
     list = list.filter(function (x) {
-      return !((entry.vpa && x.vpa === entry.vpa) || (!entry.vpa && entry.phone && x.phone === entry.phone));
+      return !((entry.vpa && x.vpa === entry.vpa) ||
+        (!entry.vpa && entry.phone && x.phone === entry.phone) ||
+        (!entry.vpa && !entry.phone && entry.account && x.account === entry.account));
     });
-    if (entry.name || entry.vpa || entry.phone) list.unshift(entry);
+    if (entry.name || entry.vpa || entry.phone || entry.account) list.unshift(entry);
     LS.set('payees', list.slice(0, 6));
     renderPayees();
   }
@@ -257,10 +323,29 @@
     var name = $('pName').value.trim();
     var vpa = $('pVpa').value.trim();
     var phone = $('pPhone').value.trim().replace(/\D/g, '');
+    var account = $('pAccount').value.replace(/\D/g, '');
+    var ifsc = $('pIfsc').value.trim().toUpperCase();
+    var validAccount = /^\d{9,18}$/.test(account) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc);
+    var accountBad = (account || ifsc) && !validAccount;
     var amt = $('pAmt').value.trim();
-    var ok = amt && Number(amt) > 0 && (vpa || phone);
-    var rail = ok ? pickRail(vpa, phone) : 'none';
+    var ok = amt && /^\d+(\.\d{1,2})?$/.test(amt) && Number(amt) > 0 && (vpa || phone || validAccount) && !accountBad;
+    var rail = ok ? pickRail(vpa, phone, validAccount) : 'none';
+    if (rail === 'ivr' && !validMobile(phone)) rail = 'none';
     $('railbox').textContent = railText(rail);
+    if (accountBad) {
+      $('railbox').textContent = t(
+        'Enter a 9 to 18 digit account number and a valid 11 character IFSC (for example SBIN0123456).',
+        '9 से 18 अंकों का खाता नंबर और मान्य 11 अक्षरों का IFSC दर्ज करें (जैसे SBIN0123456)।'
+      );
+    }
+    var guide = $('railGuide');
+    if (guide) {
+      if (rail === 'intent') guide.textContent = t('1 · Confirm the payee and ₹' + amt + ' in your UPI app. 2 · Enter your PIN there; OpenPay never sees it.', '1 · अपने UPI ऐप में प्राप्तकर्ता और ₹' + amt + ' की पुष्टि करें। 2 · PIN वहीं डालें; OpenPay उसे कभी नहीं देखता।');
+      else if (rail === 'ussd' && validAccount && !vpa && !phone) guide.textContent = t('Dial the bank-linked SIM: choose your bank, Send Money, Account + IFSC, enter the account number, IFSC and amount, then your UPI PIN in the carrier dialog. If asked, choose the bank-linked SIM.', 'बैंक से जुड़ी SIM डायल करें: बैंक चुनें, Send Money, खाता + IFSC चुनें, खाता नंबर, IFSC और रक़म डालें, फिर कैरियर डायलॉग में UPI PIN डालें। पूछे जाने पर बैंक से जुड़ी SIM चुनें।');
+      else if (rail === 'ussd') guide.textContent = t('Dial the bank-linked SIM: choose your bank, Send Money, enter the UPI ID and amount, then your UPI PIN in the carrier dialog. If asked, choose the bank-linked SIM.', 'बैंक से जुड़ी SIM डायल करें: बैंक चुनें, Send Money, UPI ID और रक़म डालें, फिर कैरियर डायलॉग में UPI PIN डालें। पूछे जाने पर बैंक से जुड़ी SIM चुनें।');
+      else if (rail === 'ivr') guide.textContent = t('Listen for the bank prompts. Enter your UPI PIN on the call keypad only when asked.', 'बैंक के निर्देश सुनें। UPI PIN केवल पूछे जाने पर कॉल कीपैड पर डालें।');
+      else guide.textContent = '';
+    }
     var link = ok ? railLink(rail, vpa, name, amt, phone) : null;
     if (!link && ok && rail === 'ivr') {
       $('railbox').textContent = t(
@@ -281,14 +366,24 @@
       t('net: ', 'नेट: ') + netKind() + ' · ' + t('carrier: ', 'कैरियर: ');
   }
 
-  function recordPayment(rail, name, vpa, phone, amt) {
-    state.payments.unshift({
+  function recordPayment(rail, name, vpa, phone, amt, extra) {
+    var payment = {
       at: Date.now(), rail: rail, name: name, vpa: vpa || '', phone: phone || '',
-      paise: Math.round(Number(amt) * 100), state: 'pending'
-    });
+      paise: Math.round(Number(amt) * 100), state: 'pending',
+      dir: 'sent', utr: '', account: '', ifsc: ''
+    };
+    if (extra) {
+      if (extra.dir) payment.dir = extra.dir;
+      if (extra.state) payment.state = extra.state;
+      if (extra.utr) payment.utr = extra.utr;
+      if (extra.account) payment.account = extra.account;
+      if (extra.ifsc) payment.ifsc = extra.ifsc;
+    }
+    state.payments.unshift(payment);
     state.payments = state.payments.slice(0, 300);
     save();
-    rememberPayee(name, vpa, phone);
+    if (payment.dir === 'sent') rememberPayee(name, vpa, phone, payment);
+    return payment;
   }
 
   // ---------- QR autofill, contacts, balance ----------
@@ -315,6 +410,29 @@
   }
   // @parse-upi-end
 
+  // @bank-sms-start
+  function parseMoney(raw) {
+    return Math.round(Number(String(raw).replace(/,/g, '')) * 100);
+  }
+  function parseBankSms(text) {
+    var t = String(text || '');
+    var amount = t.match(/(?:Rs\.?|INR|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+    var balance = t.match(/bal(?:ance)?(?:\s*is)?\s*(?:Rs\.?|INR|₹)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+    var utr = t.match(/\b(?:UTR|Ref(?:erence)?(?:\s*No\.?)?|Transaction\s*ID)\s*[:#-]*\s*(\d{12})\b/i) ||
+      t.match(/\b(\d{12})\b/);
+    var lower = t.toLowerCase();
+    var direction = /(credit|credited|received|deposited)/.test(lower)
+      ? 'received'
+      : /(debit|debited|paid|sent|payment of)/.test(lower) ? 'sent' : null;
+    return {
+      paise: amount ? parseMoney(amount[1]) : null,
+      balancePaise: balance ? parseMoney(balance[1]) : null,
+      utr: utr ? utr[1] : null,
+      direction: direction
+    };
+  }
+  // @bank-sms-end
+
   function autofill(f) {
     $('pVpa').value = f.vpa || '';
     if (f.name) $('pName').value = f.name;
@@ -323,6 +441,21 @@
     refreshPay();
     toast(t('Filled from QR', 'QR से भर दिया'));
   }
+
+  var scanStream = null;
+  var scanTimer = null;
+  function stopScan() {
+    if (scanTimer) clearInterval(scanTimer);
+    scanTimer = null;
+    if (scanStream) scanStream.getTracks().forEach(function (track) { track.stop(); });
+    scanStream = null;
+    $('payScanVideo').classList.add('hidden');
+    $('qrStopBtn').classList.add('hidden');
+  }
+  $('qrStopBtn').addEventListener('click', stopScan);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopScan();
+  });
 
   $('qrScanBtn').addEventListener('click', function () {
     if (!('BarcodeDetector' in window)) {
@@ -334,17 +467,17 @@
     var video = $('payScanVideo');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
       .then(function (stream) {
+        scanStream = stream;
         video.srcObject = stream;
         video.classList.remove('hidden');
+        $('qrStopBtn').classList.remove('hidden');
         video.play();
         var det = new BarcodeDetector({ formats: ['qr_code'] });
-        var timer = setInterval(function () {
+        scanTimer = setInterval(function () {
           det.detect(video).then(function (codes) {
             if (!codes.length) return;
             var f = parseUpi(codes[0].rawValue);
-            clearInterval(timer);
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            video.classList.add('hidden');
+            stopScan();
             if (f) autofill(f);
             else toast(t('Not a UPI QR code', 'यह UPI QR नहीं है'));
           }).catch(function () {});
@@ -354,6 +487,32 @@
         $('qrPasteWrap').classList.remove('hidden');
         toast(t('Camera refused, paste instead', 'कैमरा अनुमति नहीं मिली, पेस्ट करें'));
       });
+  });
+
+  $('qrImageBtn').addEventListener('click', function () { $('qrImageFile').click(); });
+  $('qrImageFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    if (!('BarcodeDetector' in window) || !window.createImageBitmap) {
+      $('qrPasteWrap').classList.remove('hidden');
+      toast(t('This browser cannot read QR images, paste instead', 'यह ब्राउज़र QR तस्वीर नहीं पढ़ सकता, पेस्ट करें'));
+      return;
+    }
+    var det = new BarcodeDetector({ formats: ['qr_code'] });
+    createImageBitmap(file).then(function (bitmap) {
+      return det.detect(bitmap);
+    }).then(function (codes) {
+      var f = codes.length ? parseUpi(codes[0].rawValue) : null;
+      if (f) autofill(f);
+      else {
+        $('qrPasteWrap').classList.remove('hidden');
+        toast(t('No UPI QR found in that image', 'इस तस्वीर में UPI QR नहीं मिला'));
+      }
+    }).catch(function () {
+      $('qrPasteWrap').classList.remove('hidden');
+      toast(t('Could not read that image, paste instead', 'तस्वीर पढ़ी नहीं गई, पेस्ट करें'));
+    });
   });
 
   $('qrPasteBtn').addEventListener('click', function () {
@@ -394,6 +553,20 @@
       s === 'pending' ? 'भुगतान चिह्नित करें' : 'लंबित चिह्नित करें');
   }
 
+  var histQuery = '';
+  var histFilter = 'all';
+  function paymentDir(p) { return p.dir === 'received' ? 'received' : 'sent'; }
+  function paymentMatches(p) {
+    if (histFilter === 'pending' && p.state !== 'pending') return false;
+    if (histFilter === 'paid' && p.state !== 'paid') return false;
+    if (histFilter === 'sent' && paymentDir(p) !== 'sent') return false;
+    if (histFilter === 'received' && paymentDir(p) !== 'received') return false;
+    if (!histQuery) return true;
+    var hay = [p.name, p.vpa, p.phone, p.account, p.ifsc, p.utr, railShort(p.rail),
+      paymentDir(p), p.state].join(' ').toLowerCase();
+    return hay.indexOf(histQuery.toLowerCase()) !== -1;
+  }
+
   function renderHistory() {
     var box = $('histList');
     box.innerHTML = '';
@@ -401,15 +574,22 @@
       box.innerHTML = '<p class="app-note">' + t('Nothing yet.', 'अभी कुछ नहीं।') + '</p>';
       return;
     }
-    state.payments.slice(0, 100).forEach(function (p) {
+    var visible = state.payments.filter(paymentMatches);
+    if (!visible.length) {
+      box.innerHTML = '<p class="app-note">' + t('No payments match this search.', 'इस खोज से कोई भुगतान नहीं मिला।') + '</p>';
+      return;
+    }
+    visible.slice(0, 100).forEach(function (p) {
       var row = document.createElement('div');
       row.className = 'hrow';
       var left = document.createElement('div');
       var b = document.createElement('strong');
-      b.textContent = t('Rs ', '₹ ') + rupees(p.paise) + ' · ' + (p.name || p.vpa || p.phone);
+      b.textContent = t('Rs ', '₹ ') + rupees(p.paise) + ' · ' +
+        (p.name || p.vpa || p.phone || (p.account ? '••' + String(p.account).slice(-4) : ''));
       var sub = document.createElement('span');
       sub.className = 'mono dim';
-      sub.textContent = dateLabel(p.at) + ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state);
+      sub.textContent = dateLabel(p.at) + ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state) +
+        (p.utr ? ' · UTR ' + p.utr : '');
       left.appendChild(b); left.appendChild(sub);
       if (p.state === 'pending') {
         var note = document.createElement('p');
@@ -426,9 +606,15 @@
       act.onclick = function () {
         p.state = p.state === 'pending' ? 'paid' : 'pending';
         save(); renderHistory();
+        if (p.state === 'paid') speakPayment(p.paise, paymentDir(p) === 'received');
       };
       left.style.cursor = 'pointer';
       left.onclick = function () {
+        if (paymentDir(p) === 'received') {
+          speakPayment(p.paise, true);
+          toast(t('Received payment recorded', 'प्राप्त भुगतान दर्ज है'));
+          return;
+        }
         if (p.state === 'pending') {
           toast(t('Payment still pending. Check your bank SMS before paying again.',
             'भुगतान अभी लंबित है। दोबारा भुगतान करने से पहले अपने बैंक का SMS देखें।'));
@@ -437,7 +623,9 @@
         $('pName').value = p.name || '';
         $('pVpa').value = p.vpa || '';
         $('pPhone').value = p.phone || '';
-        $('pAmt').value = p.paise ? String(Math.round(p.paise / 100)) : '';
+        $('pAccount').value = p.account || '';
+        $('pIfsc').value = p.ifsc || '';
+        $('pAmt').value = p.paise ? rupees(p.paise) : '';
         switchTab('pay');
         refreshPay();
         toast(t('Filled, pay again', 'भर गया, फिर से भुगतान करें'));
@@ -449,9 +637,11 @@
 
   $('exportBtn').onclick = function () {
     var text = state.payments.map(function (p) {
-      return dateLabel(p.at) + ' · Rs ' + rupees(p.paise) + ' · ' +
-        (p.name || p.vpa || p.phone) + ' · ' + p.rail + ' · ' + p.state;
-    }).join('\n') || 'No payments yet.';
+      return dateLabel(p.at) + ' · ' + t('Rs ', '₹ ') + rupees(p.paise) + ' · ' +
+        (p.name || p.vpa || p.phone || (p.account ? '••' + String(p.account).slice(-4) : '')) +
+        ' · ' + railShort(p.rail) + ' · ' + stateLabel(p.state) +
+        (p.utr ? ' · UTR ' + p.utr : '') + (p.ifsc ? ' · IFSC ' + p.ifsc : '');
+    }).join('\n') || t('No payments yet.', 'अभी कुछ नहीं।');
     if (navigator.share) navigator.share({ text: text }).catch(function () {});
     else {
       var a = document.createElement('a');
@@ -460,6 +650,69 @@
       a.click();
     }
   };
+
+  $('histSearch').addEventListener('input', function () {
+    histQuery = this.value.trim();
+    renderHistory();
+  });
+  $('histFilter').addEventListener('change', function () {
+    histFilter = this.value;
+    renderHistory();
+  });
+
+  $('smsMatchBtn').onclick = function () {
+    var parsed = parseBankSms($('smsPaste').value);
+    var result = $('smsMatchResult');
+    if (!parsed.paise) {
+      result.textContent = t('No amount found in that SMS. Paste the full bank message.',
+        'इस SMS में रक़म नहीं मिली। पूरा बैंक संदेश पेस्ट करें।');
+      return;
+    }
+    var match = state.payments.find(function (p) {
+      return p.state === 'pending' && p.paise === parsed.paise &&
+        (!parsed.direction || paymentDir(p) === parsed.direction);
+    });
+    if (!match) {
+      result.textContent = t('Parsed Rs ' + rupees(parsed.paise) + ', but no matching pending payment was found.',
+        'Rs ' + rupees(parsed.paise) + ' मिला, लेकिन कोई मेल खाता लंबित भुगतान नहीं मिला।');
+      return;
+    }
+    match.state = 'paid';
+    if (parsed.utr) match.utr = parsed.utr;
+    save();
+    renderHistory();
+    result.textContent = t('Matched and marked paid.' + (parsed.utr ? ' UTR ' + parsed.utr + '.' : '') +
+      (parsed.balancePaise ? ' Balance Rs ' + rupees(parsed.balancePaise) + '.' : ''),
+      'मेल खा गया और भुगतान चिह्नित किया।' + (parsed.utr ? ' UTR ' + parsed.utr + '।' : '') +
+      (parsed.balancePaise ? ' बैलेंस ₹' + rupees(parsed.balancePaise) + '।' : ''));
+    speakPayment(match.paise, paymentDir(match) === 'received');
+  };
+
+  $('recvAddBtn').onclick = function () {
+    var amt = $('recvAmt').value.trim();
+    var utr = $('recvUtr').value.replace(/\D/g, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(amt) || Number(amt) <= 0) {
+      toast(t('Enter a valid amount received', 'प्राप्त सही रक़म डालें'));
+      return;
+    }
+    if (utr && utr.length !== 12) {
+      toast(t('UTR must be 12 digits', 'UTR 12 अंकों का होना चाहिए'));
+      return;
+    }
+    var payment = recordPayment('received', $('recvName').value.trim(), '', '', amt, {
+      dir: 'received', state: 'paid', utr: utr
+    });
+    $('recvName').value = '';
+    $('recvAmt').value = '';
+    $('recvUtr').value = '';
+    histFilter = 'all';
+    $('histFilter').value = 'all';
+    renderHistory();
+    speakPayment(payment.paise, true);
+    toast(t('Received payment logged', 'प्राप्त भुगतान दर्ज किया गया'));
+  };
+
+  $('printBtn').onclick = function () { window.print(); };
 
   // ---------- recharge handoff ----------
   // OpenPay holds no money and has no server. Builders below are pure: they
@@ -521,9 +774,9 @@
     var body = 'MOBRC ' + tok + ' ' + a;
     return step(
       t('Step 1 · Start recharge', 'चरण 1 · रिचार्ज शुरू करें'),
-      t('Send this from the mobile registered with your SBI account. Your bank replies with a 6-digit OTP.', 'अपने SBI खाते से जुड़े मोबाइल से भेजें। आपका बैंक 6 अंकों का OTP भेजेगा।'),
+      t('Send this from the mobile registered with your SBI account. SBI Quick tops up that registered mobile only, not another number entered here. Your bank replies with a 6-digit OTP.', 'अपने SBI खाते से जुड़े मोबाइल से भेजें। SBI Quick केवल उसी पंजीकृत मोबाइल को टॉप अप करता है, यहाँ डाला गया दूसरा नंबर नहीं। आपका बैंक 6 अंकों का OTP भेजेगा।'),
       body, smsLinks([SBI_TARGET], body),
-      t('Rs 700 a day, Rs 1,000 a month. Same registered mobile only.', 'प्रति दिन Rs 700, प्रति माह Rs 1,000। सिर्फ़ उसी पंजीकृत मोबाइल से।')
+      t('Rs 700 a day, Rs 1,000 a month. Registered mobile only.', 'प्रति दिन Rs 700, प्रति माह Rs 1,000। केवल पंजीकृत मोबाइल।')
     );
   }
 
@@ -562,7 +815,7 @@
     if (!validAmount(a)) return fail(t('Enter a whole number of rupees above zero', 'शून्य से बड़ी पूरी रक़म रुपयों में दर्ज करें'));
     return step(
       t('Call UPI 123Pay', 'UPI 123Pay पर कॉल करें'),
-      t('Choose Mobile Recharge, say or confirm the operator, then enter the number and amount. Approve with your UPI PIN. Money moves bank → UPI → operator, no wallet.', 'मोबाइल रिचार्ज चुनें, ऑपरेटर बोलें या पुष्टि करें, फिर नंबर और रक़म दर्ज करें। UPI PIN से स्वीकृत करें। पैसे बैंक → UPI → ऑपरेटर जाते हैं, कोई वॉलेट नहीं।'),
+      t('If your bank voice menu offers Mobile Recharge, follow it, confirm the operator, then enter the number and amount and approve with your UPI PIN.', 'यदि आपके बैंक के वॉइस मेन्यू में Mobile Recharge विकल्प है, तो उसे चुनें, ऑपरेटर की पुष्टि करें, फिर नंबर और रक़म दर्ज करें और UPI PIN से स्वीकृत करें।'),
       '', [{ label: t('Dial 08045163666', '08045163666 डायल करें'), href: 'tel:08045163666' }],
       t('Menu items vary by bank. Your number: ' + n + ' · Rs ' + a, 'मेन्यू बैंक अनुसार बदलता है। आपका नंबर: ' + n + ' · Rs ' + a)
     );
@@ -693,6 +946,7 @@
   // ---------- glue ----------
 
   function switchTab(name) {
+    if (name !== 'pay') stopScan();
     document.querySelectorAll('.tab').forEach(function (t) {
       var active = t.dataset.tab === name;
       t.classList.toggle('on', active);
@@ -722,16 +976,33 @@
     });
   });
 
-  ['pName', 'pVpa', 'pPhone', 'pAmt'].forEach(function (id) {
+  ['pName', 'pVpa', 'pPhone', 'pAccount', 'pIfsc', 'pAmt'].forEach(function (id) {
     $(id).addEventListener('input', refreshPay);
   });
 
   $('payBtn').addEventListener('click', function () {
     if (!$('payBtn').getAttribute('href')) return;
-    recordPayment(
-      pickRail($('pVpa').value.trim(), $('pPhone').value.trim()),
-      $('pName').value.trim(), $('pVpa').value.trim(), $('pPhone').value.trim(), $('pAmt').value.trim()
-    );
+    var name = $('pName').value.trim(), vpa = $('pVpa').value.trim();
+    var phone = $('pPhone').value.trim(), amt = $('pAmt').value.trim();
+    var account = $('pAccount').value.replace(/\D/g, '');
+    var ifsc = $('pIfsc').value.trim().toUpperCase();
+    var validAccount = /^\d{9,18}$/.test(account) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc);
+    var paise = Math.round(Number(amt) * 100);
+    var duplicate = state.payments.some(function (p) {
+      return p.state === 'pending' && Date.now() - p.at < 600000 &&
+        p.paise === paise && p.vpa === vpa && p.phone === phone &&
+        (p.account || '') === account && (p.ifsc || '') === ifsc;
+    });
+    if (duplicate) {
+      toast(t('A matching payment is already pending. Check your bank SMS before paying again.',
+        'यही भुगतान पहले से लंबित है। दोबारा भुगतान करने से पहले बैंक SMS देखें।'));
+      return;
+    }
+    recordPayment(pickRail(vpa, phone, validAccount), name, vpa, phone, amt, {
+      account: validAccount ? account : '', ifsc: validAccount ? ifsc : ''
+    });
+    toast(t('Saved as pending. Check your bank SMS to confirm.',
+      'लंबित के रूप में सहेजा गया। पुष्टि के लिए बैंक SMS देखें।'));
   });
 
   function carrierLabel() {
@@ -748,11 +1019,15 @@
   window.addEventListener('offline', refreshPay);
 
   var toastTimer = null;
+  var toastNode = null;
   function toast(msg) {
+    if (toastNode && toastNode.parentNode) toastNode.remove();
     var t = document.createElement('div');
     t.className = 'wtoast';
+    t.setAttribute('role', 'status');
     t.textContent = msg;
     document.body.appendChild(t);
+    toastNode = t;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.remove(); }, 2600);
   }

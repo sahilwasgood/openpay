@@ -78,7 +78,68 @@ def main():
             pg.wait_for_timeout(100)
             assert any('still pending' in x for x in pg.locator('.wtoast').all_text_contents())
             assert 'hidden' in (pg.locator('#pane-pay').get_attribute('class') or '')
+
+            # Reusing a paid row must preserve paise exactly
+            tab(pg, 'pay')
+            pg.fill('#pName', 'Paise')
+            pg.fill('#pVpa', 'paise@ybl')
+            pg.fill('#pAmt', '45.50')
+            pg.evaluate("document.getElementById('payBtn').click()")
+            tab(pg, 'history')
+            pg.evaluate("document.querySelector('#histList .linklike').click()")
+            pg.wait_for_timeout(100)
+            pg.evaluate("document.querySelector('#histList .hrow > div').click()")
+            pg.wait_for_timeout(100)
+            assert pg.input_value('#pAmt') == '45.50', pg.input_value('#pAmt')
             assert 'hands off to your UPI app' not in pg.locator('#histList').inner_text()
+
+            # Bank account + IFSC uses the USSD rail and guided steps
+            pg.evaluate("document.getElementById('pVpa').value=''; document.getElementById('pPhone').value=''")
+            pg.fill('#pAccount', '123456789012')
+            pg.fill('#pIfsc', 'SBIN0123456')
+            pg.fill('#pAmt', '60')
+            pg.dispatch_event('#pAmt', 'input')
+            pg.wait_for_timeout(100)
+            assert pg.locator('#payBtn').get_attribute('href') == 'tel:*99*1*3%23'
+            assert 'Account + IFSC' in pg.locator('#railGuide').inner_text()
+            pg.evaluate("document.getElementById('payBtn').click()")
+
+            # A pasted bank SMS marks the matching pending payment paid and stores UTR
+            tab(pg, 'history')
+            pg.evaluate("document.querySelectorAll('.history-box')[0].open = true")
+            pg.fill('#smsPaste', 'Rs 60 debited. UTR No: 426819842109. Bal Rs 1,000')
+            pg.evaluate("document.getElementById('smsMatchBtn').click()")
+            pg.wait_for_timeout(100)
+            assert 'Matched and marked paid' in pg.locator('#smsMatchResult').inner_text()
+            assert 'UTR 426819842109' in pg.locator('#histList').inner_text()
+
+            # Merchant received-payment log and search
+            pg.evaluate("document.querySelectorAll('.history-box')[1].open = true")
+            pg.fill('#recvName', 'Corner Shop')
+            pg.fill('#recvAmt', '50')
+            pg.fill('#recvUtr', '123456789012')
+            pg.evaluate("document.getElementById('recvAddBtn').click()")
+            pg.wait_for_timeout(100)
+            assert 'Corner Shop' in pg.locator('#histList').inner_text()
+            assert 'Received' in pg.locator('#histList').inner_text()
+            pg.fill('#histSearch', 'Corner Shop')
+            pg.wait_for_timeout(100)
+            assert 'Corner Shop' in pg.locator('#histList').inner_text()
+            pg.fill('#histSearch', 'zzzz-no-match')
+            pg.wait_for_timeout(100)
+            assert 'No payments match' in pg.locator('#histList').inner_text()
+            pg.evaluate("document.getElementById('histSearch').value=''; document.getElementById('histSearch').dispatchEvent(new Event('input',{bubbles:true}))")
+
+            # Voice settings toggle without errors
+            tab(pg, 'settings')
+            pg.evaluate("document.getElementById('voiceBtn').click()")
+            pg.wait_for_timeout(100)
+            assert pg.locator('#voiceBtn').inner_text() == 'On'
+            pg.select_option('#voiceLang', 'hi-IN')
+            pg.evaluate("document.getElementById('voiceTestBtn').click()")
+            pg.wait_for_timeout(100)
+            pg.evaluate("document.getElementById('voiceBtn').click()")
+            tab(pg, 'pay')
 
             # History labels are translated too
             tab(pg, 'settings')

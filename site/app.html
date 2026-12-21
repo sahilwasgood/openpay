@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0D0F0E">
 <meta name="color-scheme" content="light dark">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=45">
+<link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body class="webapp">
 <a class="skip" href="#top">Skip to content</a>
@@ -48,10 +48,13 @@
 
       <div class="row-gap tight">
         <button class="btn btn-ghost btn-sm" id="qrScanBtn" type="button" data-i="btn_scan">Scan UPI QR</button>
+        <button class="btn btn-ghost btn-sm" id="qrImageBtn" type="button">Import QR image</button>
+        <input type="file" id="qrImageFile" accept="image/*" hidden>
         <button class="btn btn-ghost btn-sm" id="contactBtn" type="button" hidden data-i="btn_contact">Pick contact</button>
         <a class="btn btn-ghost btn-sm" id="balanceBtn" href="tel:*99*3%23" data-i="btn_balance">Balance *99*3#</a>
       </div>
       <video id="payScanVideo" class="scanvideo hidden" playsinline></video>
+      <button class="btn btn-ghost btn-sm hidden" id="qrStopBtn" type="button">Stop scan</button>
       <div id="qrPasteWrap" class="hidden">
         <textarea id="qrPaste" rows="2" placeholder="Paste the QR text, upi://pay?pa=..."></textarea>
         <button class="btn btn-ghost btn-sm" id="qrPasteBtn" type="button">Use this</button>
@@ -68,10 +71,15 @@
       <input id="pVpa" type="text" autocapitalize="none" placeholder="meera@okhdfcbank">
       <label class="f-label" for="pPhone" data-i="lbl_phone">Or phone, for the 123Pay call</label>
       <input id="pPhone" type="tel" inputmode="numeric" placeholder="10 digits">
+      <label class="f-label" for="pAccount">Bank account number, for *99# transfer</label>
+      <input id="pAccount" type="tel" inputmode="numeric" autocomplete="off" placeholder="Account number">
+      <label class="f-label" for="pIfsc">IFSC</label>
+      <input id="pIfsc" type="text" autocapitalize="characters" autocomplete="off" maxlength="11" placeholder="SBIN0123456">
       <label class="f-label" for="pAmt" data-i="lbl_amt">Amount, rupees</label>
       <input id="pAmt" type="number" inputmode="numeric" min="1" placeholder="45">
 
       <div class="railbox" id="railbox" aria-live="polite"></div>
+      <p class="app-note" id="railGuide" aria-live="polite"></p>
 
       <a class="btn btn-primary btn-block" id="payBtn" href="#">Choose a rail</a>
       <p class="app-note">Your PIN is typed in the UPI app, on the carrier menu, or on the call keypad. This page never sees it.</p>
@@ -191,8 +199,24 @@
           <strong data-i="lbl_elder">Elder mode, large text</strong>
           <span data-i="lbl_elder_sub">Every screen grows for easier reading</span>
         </div>
-        <button class="chip" id="elderBtn" type="button" data-i="btn_off">Off</button>
+        <button class="chip" id="elderBtn" type="button">Off</button>
       </div>
+
+      <div class="setrow">
+        <div>
+          <strong>Voice payment alerts</strong>
+          <span>Speak amounts with your phone voice when enabled. No network voice service is used.</span>
+        </div>
+        <button class="chip" id="voiceBtn" type="button">Off</button>
+      </div>
+      <label class="f-label" for="voiceLang">Voice language</label>
+      <select id="voiceLang">
+        <option value="auto">Auto</option>
+        <option value="en-IN">English</option>
+        <option value="hi-IN">Hindi</option>
+        <option value="mr-IN">Marathi</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" id="voiceTestBtn" type="button">Test voice alert</button>
 
       <div class="setrow col">
         <strong data-i="lbl_backup">Backup and restore</strong>
@@ -215,10 +239,44 @@
 
     <!-- HISTORY -->
     <div class="pane hidden" role="tabpanel" aria-labelledby="tab-history" id="pane-history">
-      <p class="app-note">Browsers cannot read your bank SMS, so nothing here confirms on its own. Mark payments paid when your bank's SMS arrives. Everything stays in this browser.</p>
+      <p class="app-note">Browsers cannot read your bank SMS, so nothing here confirms on its own. Paste a bank SMS below to match it, or mark payments paid when your bank's SMS arrives. Everything stays in this browser.</p>
+
+      <div class="history-tools">
+        <label class="f-label" for="histSearch">Search history</label>
+        <input id="histSearch" type="search" autocomplete="off" placeholder="Name, UPI ID, phone, UTR, IFSC">
+        <label class="f-label" for="histFilter">Show</label>
+        <select id="histFilter">
+          <option value="all">All payments</option>
+          <option value="pending">Pending</option>
+          <option value="paid">Paid</option>
+          <option value="sent">Sent</option>
+          <option value="received">Received</option>
+        </select>
+      </div>
+
+      <details class="history-box">
+        <summary>Match a pasted bank SMS</summary>
+        <label class="f-label" for="smsPaste">Bank SMS text</label>
+        <textarea id="smsPaste" rows="3" placeholder="Rs 45.50 debited to meera@okhdfcbank. UTR No: 426819842109"></textarea>
+        <button class="btn btn-secondary btn-sm" id="smsMatchBtn" type="button">Match pending payment</button>
+        <p class="app-note" id="smsMatchResult" aria-live="polite"></p>
+      </details>
+
+      <details class="history-box">
+        <summary>Log a received payment</summary>
+        <label class="f-label" for="recvName">Payer name</label>
+        <input id="recvName" type="text" autocomplete="off" placeholder="Customer name">
+        <label class="f-label" for="recvAmt">Amount received, rupees</label>
+        <input id="recvAmt" type="number" inputmode="numeric" min="1" placeholder="50">
+        <label class="f-label" for="recvUtr">UTR, optional</label>
+        <input id="recvUtr" type="tel" inputmode="numeric" maxlength="12" placeholder="12 digits">
+        <button class="btn btn-primary btn-sm" id="recvAddBtn" type="button">Log and announce</button>
+      </details>
+
       <div id="histList"></div>
       <div class="row-gap">
         <button class="btn btn-ghost btn-sm" id="exportBtn" type="button" data-i="btn_export">Export as text</button>
+        <button class="btn btn-ghost btn-sm" id="printBtn" type="button">Print / save audit PDF</button>
       </div>
     </div>
 
@@ -232,10 +290,30 @@
   </div>
 </footer>
 
-<script src="app.js?v=45" defer></script>
-<script src="webapp.js?v=45" defer></script>
+<div class="pwaboard" id="pwaboard" hidden>
+  <div class="pwaboard-backdrop" data-close></div>
+  <div class="pwaboard-sheet" role="dialog" aria-modal="true" aria-labelledby="pwbTitle">
+    <button class="pwb-dismiss" type="button" data-close aria-label="Close install instructions">×</button>
+    <h2 class="pwb-head" id="pwbTitle">Install OpenPay</h2>
+    <p class="pwb-desc">Install this page on your home screen. After the first load it opens offline, with your history staying in this browser.</p>
+    <div class="pwb-ios" id="pwbIos" hidden>
+      <p>In Safari, tap Share, then Add to Home Screen.</p>
+    </div>
+    <div class="pwb-menu" id="pwbMenu" hidden>
+      <p>In your browser menu, choose Install app or Add to Home screen.</p>
+    </div>
+    <div class="pwb-shots"><img src="screenshots/mobile.png" alt="OpenPay on a phone" width="390" height="844"></div>
+    <div class="pwb-actions" id="pwbActions" hidden>
+      <button class="btn btn-primary" id="pwbInstall" type="button">Install</button>
+      <button class="btn btn-ghost" type="button" data-close>Not now</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js?v=46" defer></script>
+<script src="webapp.js?v=46" defer></script>
 <script>
-window.__OP_VERSION__ = 'v45';
+window.__OP_VERSION__ = 'v46';
 (function () {
   if (!navigator.onLine || !window.fetch) return;
   fetch(location.href, { cache: 'reload' }).then(function (r) { return r.text(); })

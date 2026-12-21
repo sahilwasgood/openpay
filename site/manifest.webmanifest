@@ -53,13 +53,6 @@
       "label": "Switch network state, watch the rail decision"
     },
     {
-      "src": "screenshots/mobile-mdr.png",
-      "sizes": "390x844",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "The merchant fee calculator"
-    },
-    {
       "src": "screenshots/desktop.png",
       "sizes": "1440x900",
       "type": "image/png",
