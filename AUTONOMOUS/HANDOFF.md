@@ -1,6 +1,6 @@
 # OpenPay handoff
 
-Stable state as of 2026-11-22. The PWA is the product. A minimal Android WebView wrapper in `android/` packages the same local PWA for GitHub APK releases; there is no native payment logic, server, account, or tracker in the wrapper. The old native Kotlin app and promissory-note feature remain removed.
+Stable state as of 2026-12-21. The PWA is the product; `android/` holds a lightweight native Kotlin + Jetpack Compose Material 3 app (~2.1 MB APK, no WebView) mirroring the same features and rules (`NativeCore.kt`, JVM-tested). No server, account, tracker, or money handling in either. The promissory-note feature remains removed.
 
 ## What works
 

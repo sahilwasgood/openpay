@@ -4,7 +4,7 @@ Date: 2026-11-22. Owner: sahilwasgood. Repo: github.com/sahilwasgood/openpay (pu
 
 ## Product decision
 
-OpenPay is a single installable PWA, now also packaged in a minimal Android WebView wrapper for GitHub APK releases. The wrapper serves the same local PWA assets and adds no server, account, tracker, or payment handling. The earlier native Kotlin app and promissory-note instrument remain removed.
+OpenPay is a single installable PWA, now also shipped as a lightweight native Android app (Kotlin + Jetpack Compose Material 3) for GitHub APK releases — no WebView, no bundled web assets, ~2.1 MB. Payment/recharge rules live in the pure-Kotlin `NativeCore` (JVM-tested); the app has no server, account, tracker, or money handling. The promissory-note instrument remains removed.
 
 ## Task board
 
@@ -60,7 +60,8 @@ OpenPay is a single installable PWA, now also packaged in a minimal Android WebV
 | OP-48 | Pending row reuse guard | COMPLETED | Tapping a pending row warns to check bank SMS instead of inviting a duplicate payment, smoke test asserts both |
 | OP-49 | Offline asset matching and safer data flows | COMPLETED | Cache lookup ignores asset version queries for first-offline use, paid reuse preserves paise, restore validates backups, Pay validation matches Recharge rules, duplicate pending taps are guarded, toasts and scanner cleanup fixed, 60 tests pass |
 | OP-50 | Clean-room feature and APK security review | COMPLETED | Public ZeroNetPay pages, supplied APK static inventory, and comparable open-source projects mapped in docs/FEATURE_MAP.md and docs/APK_SECURITY_REVIEW.md; voice, SMS/UTR, My QR, setup, favourites, sounds, display controls and history actions implemented originally |
-| OP-51 | Android wrapper and GitHub release | COMPLETED | Minimal Java WebView wrapper serves bundled PWA assets over appassets; signed release APK builds, installs, and launches on the connected emulator; GitHub Actions release workflow added |
+| OP-51 | Android wrapper and GitHub release | SUPERSEDED | Java WebView wrapper (v1.0.0/v1.0.1) replaced by OP-52 per owner request for a lightweight native app |
+| OP-52 | Native Android app (Kotlin/Compose M3) | COMPLETED | `NativeCore.kt` pure rules + JVM tests, Compose Material 3 screens (Pay/Recharge/History/Settings), RemoteViews home widget, minified signed APK ~2.1 MB; installs and renders on emulator; GitHub Actions release workflow reused |
 
 ## Architecture decision
 
