@@ -30,7 +30,8 @@
   var board = document.getElementById('pwaboard');
   var entry = document.getElementById('installEntry');
   var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  var standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    /OpenPayAndroid\//.test(navigator.userAgent) || window.__OPENPAY_ANDROID__ === true;
 
   function refreshBoardMode() {
     var iosList = document.getElementById('pwbIos');

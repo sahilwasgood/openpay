@@ -4,7 +4,7 @@ Date: 2026-11-22. Owner: sahilwasgood. Repo: github.com/sahilwasgood/openpay (pu
 
 ## Product decision
 
-OpenPay is a single installable PWA. The Android app, APK, F-Droid and Play Protect work, the Kotlin rules layer, Gradle, the 60 Kotlin tests and any iOS companion are rejected and removed from the product. The promissory note instrument (offline IOU, khata, serial and Ed25519 note, replay tracking, browser verifier) is also removed. No task below builds on those features.
+OpenPay is a single installable PWA, now also packaged in a minimal Android WebView wrapper for GitHub APK releases. The wrapper serves the same local PWA assets and adds no server, account, tracker, or payment handling. The earlier native Kotlin app and promissory-note instrument remain removed.
 
 ## Task board
 
@@ -60,6 +60,7 @@ OpenPay is a single installable PWA. The Android app, APK, F-Droid and Play Prot
 | OP-48 | Pending row reuse guard | COMPLETED | Tapping a pending row warns to check bank SMS instead of inviting a duplicate payment, smoke test asserts both |
 | OP-49 | Offline asset matching and safer data flows | COMPLETED | Cache lookup ignores asset version queries for first-offline use, paid reuse preserves paise, restore validates backups, Pay validation matches Recharge rules, duplicate pending taps are guarded, toasts and scanner cleanup fixed, 60 tests pass |
 | OP-50 | Clean-room feature and APK security review | COMPLETED | Public ZeroNetPay pages, supplied APK static inventory, and comparable open-source projects mapped in docs/FEATURE_MAP.md and docs/APK_SECURITY_REVIEW.md; voice, SMS/UTR, My QR, setup, favourites, sounds, display controls and history actions implemented originally |
+| OP-51 | Android wrapper and GitHub release | COMPLETED | Minimal Java WebView wrapper serves bundled PWA assets over appassets; signed release APK builds, installs, and launches on the connected emulator; GitHub Actions release workflow added |
 
 ## Architecture decision
 

@@ -1,6 +1,6 @@
 # OpenPay handoff
 
-Stable state as of 2026-11-22. This is a PWA-only project. There is no Android app, no APK, no F-Droid metadata and no promissory note feature. Those were deliberately removed; do not restore them.
+Stable state as of 2026-11-22. The PWA is the product. A minimal Android WebView wrapper in `android/` packages the same local PWA for GitHub APK releases; there is no native payment logic, server, account, or tracker in the wrapper. The old native Kotlin app and promissory-note feature remain removed.
 
 ## What works
 
